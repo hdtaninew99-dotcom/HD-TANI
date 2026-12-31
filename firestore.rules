@@ -25,15 +25,24 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 160 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function emailToDocId(email) {
+      return email.lower()
+        .replace('@', '__at__')
+        .replace('\\.', '__dot__')
+        .replace('[^a-z0-9_\\-]', '_');
+    }
+
     function isBootstrappedAdmin() {
       return isSignedIn() &&
         request.auth.token.email_verified == true &&
-        request.auth.token.email == 'hdtaninew99@gmail.com';
+        request.auth.token.email.lower() == 'hdtaninew99@gmail.com';
     }
 
     function isAdmin() {
       return isBootstrappedAdmin() ||
-        (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+        (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))) ||
+        (isSignedIn() && request.auth.token.email_verified == true &&
+          exists(/databases/$(database)/documents/admins/$(emailToDocId(request.auth.token.email))));
     }
 
     function isValidTimestamp(ts) {
@@ -50,7 +59,7 @@ service cloud.firestore {
 
     // --- SCHEMA VALIDATION HELPERS ---
     function isValidAdminRecord(data) {
-      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+      return data.userId is string && data.userId.size() <= 128 &&
         data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
         data.grantedBy is string && data.grantedBy.size() >= 1 && data.grantedBy.size() <= 128 &&
         isValidTimestamp(data.createdAt);
@@ -184,15 +193,17 @@ service cloud.firestore {
         isValidTimestamp(data.createdAt);
     }
 
-    // --- 1. ADMINS ---
-    match /admins/{adminUid} {
-      allow get: if isSignedIn() && isValidId(adminUid) && (request.auth.uid == adminUid || isAdmin());
-      allow list: if isAdmin();
-      allow create: if isAdmin() && isValidId(adminUid) && isValidAdminRecord(incoming()) &&
+    // --- 1. ADMINS (Kelola Admin khusus admin utama) ---
+    match /admins/{adminId} {
+      allow get: if isSignedIn() && isValidId(adminId) &&
+        (isBootstrappedAdmin() || request.auth.uid == adminId ||
+         (request.auth.token.email_verified == true && adminId == emailToDocId(request.auth.token.email)));
+      allow list: if isBootstrappedAdmin();
+      allow create: if isBootstrappedAdmin() && isValidId(adminId) && isValidAdminRecord(incoming()) &&
         incoming().keys().hasAll(['userId', 'email', 'grantedBy', 'createdAt']) &&
         incoming().keys().hasOnly(['userId', 'email', 'grantedBy', 'createdAt']);
       allow update: if false;
-      allow delete: if isAdmin() && isValidId(adminUid);
+      allow delete: if isBootstrappedAdmin() && isValidId(adminId);
     }
 
     // --- 2. PENGGUNA ---

@@ -41,6 +41,7 @@ import androidx.compose.material.icons.outlined.PersonOff
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.outlined.WorkHistory
 import androidx.compose.material3.AlertDialog
@@ -145,7 +146,16 @@ fun AdminDashboardScreen(
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var showGuide by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
     var detailRecord by remember { mutableStateOf<Kehadiran?>(null) }
+
+    if (showSettings && viewModel.isPrimaryAdmin) {
+        ManageAdminsScreen(
+            viewModel = viewModel,
+            onBack = { showSettings = false }
+        )
+        return
+    }
 
     val employees = (employeesState as? UiState.Success)?.data ?: emptyList()
     val users = (usersState as? UiState.Success)?.data ?: emptyList()
@@ -202,6 +212,14 @@ fun AdminDashboardScreen(
                         }
                     },
                     actions = {
+                        if (viewModel.isPrimaryAdmin) {
+                            IconButton(
+                                onClick = { showSettings = true },
+                                modifier = Modifier.testTag("settings_button")
+                            ) {
+                                Icon(Icons.Outlined.Settings, "Pengaturan & Kelola Admin")
+                            }
+                        }
                         IconButton(onClick = onSwitchToEmployee) {
                             Icon(Icons.Outlined.Badge, "Mode Karyawan")
                         }

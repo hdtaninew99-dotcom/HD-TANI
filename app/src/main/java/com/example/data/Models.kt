@@ -220,6 +220,22 @@ data class LogAudit(
     @ServerTimestamp val createdAt: Timestamp? = null
 )
 
+@Keep
+@IgnoreExtraProperties
+data class AdminRecord(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val email: String = "",
+    val grantedBy: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+fun emailToAdminDocId(email: String): String =
+    email.trim().lowercase()
+        .replace("@", "__at__")
+        .replace(".", "__dot__")
+        .replace(Regex("[^a-z0-9_\\-]"), "_")
+
 data class CapturedLocation(
     val latitude: Double,
     val longitude: Double,

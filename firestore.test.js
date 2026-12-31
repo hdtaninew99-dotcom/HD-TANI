@@ -237,3 +237,55 @@ test("Bootstrapped admin can manage schedule, leave approvals, and immutable aud
   await assertFails(adminDb.collection("log_audit").doc("log_1").delete());
   await assertFails(empADb.collection("log_audit").get());
 });
+
+test("Only primary admin can manage email-based admins; listed email gets admin access", async () => {
+  const ownerDb = testEnv.authenticatedContext(ADMIN_UID, { email: ADMIN_EMAIL, email_verified: true }).firestore();
+  const subAdminEmail = "manajer@hdtani.co.id";
+  const subAdminDocId = "manajer__at__hdtani__dot__co__dot__id";
+  const subAdminDb = testEnv.authenticatedContext("sub_admin_uid", { email: subAdminEmail, email_verified: true }).firestore();
+  const empDb = testEnv.authenticatedContext(EMP_A_UID, { email: EMP_A_EMAIL, email_verified: true }).firestore();
+  const ts = pastDate(2000);
+
+  // Regular employee cannot list or create admins
+  await assertFails(empDb.collection("admins").get());
+  await assertFails(
+    empDb.collection("admins").doc("emp_a_01__at__hdtani__dot__co__dot__id").set({
+      userId: "",
+      email: EMP_A_EMAIL,
+      grantedBy: EMP_A_UID,
+      createdAt: ts,
+    })
+  );
+
+  // Primary admin adds admin by email
+  await assertSucceeds(
+    ownerDb.collection("admins").doc(subAdminDocId).set({
+      userId: "",
+      email: subAdminEmail,
+      grantedBy: ADMIN_UID,
+      createdAt: ts,
+    })
+  );
+
+  // Added user can check their own email doc on login, and gets admin access to jadwal_kerja
+  await assertSucceeds(subAdminDb.collection("admins").doc(subAdminDocId).get());
+  await assertSucceeds(
+    subAdminDb.collection("jadwal_kerja").doc("default").set({
+      name: "Jadwal Sub Admin",
+      startTime: "06:30",
+      endTime: "16:30",
+      graceMinutes: 15,
+      workDays: [1, 2, 3, 4, 5],
+      timezone: "Asia/Jakarta",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Sub-admin cannot list, add, or delete admins (only primary admin can)
+  await assertFails(subAdminDb.collection("admins").get());
+  await assertFails(subAdminDb.collection("admins").doc(subAdminDocId).delete());
+
+  // Primary admin deletes sub-admin
+  await assertSucceeds(ownerDb.collection("admins").doc(subAdminDocId).delete());
+});

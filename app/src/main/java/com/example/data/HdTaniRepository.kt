@@ -54,6 +54,12 @@ class HdTaniRepository(
 
     // --- AUTH BOOTSTRAP & ROLE CHECK ---
 
+    fun isPrimaryAdmin(): Boolean {
+        val user = auth.currentUser ?: return false
+        val email = user.email ?: return false
+        return user.isEmailVerified && email.equals(BOOTSTRAPPED_ADMIN_EMAIL, ignoreCase = true)
+    }
+
     suspend fun bootstrapSignedInUser(): Result<UserRole> = try {
         val user = requireUser()
         val uid = user.uid
@@ -61,6 +67,17 @@ class HdTaniRepository(
         val isBootstrapped = user.isEmailVerified && email.equals(BOOTSTRAPPED_ADMIN_EMAIL, ignoreCase = true)
 
         var isAdminGrant = isBootstrapped
+        if (!isAdminGrant && user.isEmailVerified && !user.email.isNullOrBlank()) {
+            val emailDocId = emailToAdminDocId(user.email!!)
+            val emailAdminDoc = try {
+                db.collection("admins").document(emailDocId).get().await()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            isAdminGrant = emailAdminDoc != null && emailAdminDoc.exists()
+        }
         if (!isAdminGrant) {
             val adminDoc = try {
                 db.collection("admins").document(uid).get().await()
@@ -96,6 +113,17 @@ class HdTaniRepository(
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
+        } else if (!isAdminGrant && existing.getString("role") == UserRole.ADMIN.name) {
+            // Best-effort sync downgrade when primary admin removed user from admins list
+            try {
+                profileRef.update(
+                    mapOf(
+                        "role" to UserRole.KARYAWAN.name,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } catch (_: Exception) {
+            }
         }
 
         // Auto-link pre-registered karyawan record by verified email if unlinked
@@ -880,9 +908,78 @@ class HdTaniRepository(
         Result.failure(e)
     }
 
+    fun observeAdmins(uid: String): Flow<List<AdminRecord>> = flow {
+        val path = "admins"
+        emitAll(
+            db.collection("admins")
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(AdminRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedBy { it.email.lowercase() }
+                }
+                .logFirestoreErrors(path, OperationType.LIST, uid)
+        )
+    }
+
+    suspend fun addAdminByEmail(rawEmail: String): Result<Unit> = try {
+        val owner = requireUser()
+        check(isPrimaryAdmin()) { "Hanya admin utama yang dapat menambah admin." }
+        val email = rawEmail.trim().lowercase()
+        require(email.length in 5..160 && email.contains("@") && email.contains(".")) {
+            "Masukkan alamat email Google yang valid."
+        }
+        val docId = emailToAdminDocId(email)
+        require(docId.length in 1..160) { "Format email tidak didukung." }
+
+        db.collection("admins").document(docId).set(
+            mapOf(
+                "userId" to "",
+                "email" to email,
+                "grantedBy" to owner.uid,
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+        ).await()
+        writeAudit("ADD_ADMIN", "admins", docId, "Penambahan admin oleh admin utama", "Menambahkan admin: $email")
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.CREATE, "admins")
+        Result.failure(e)
+    }
+
+    suspend fun removeAdmin(record: AdminRecord): Result<Unit> = try {
+        requireUserId()
+        check(isPrimaryAdmin()) { "Hanya admin utama yang dapat menghapus admin." }
+        require(!record.email.equals(BOOTSTRAPPED_ADMIN_EMAIL, ignoreCase = true)) {
+            "Admin utama tidak dapat dihapus."
+        }
+        db.collection("admins").document(record.id).delete().await()
+        if (record.userId.isNotBlank()) {
+            try {
+                db.collection("pengguna").document(record.userId).update(
+                    mapOf(
+                        "role" to UserRole.KARYAWAN.name,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } catch (_: Exception) {
+            }
+        }
+        writeAudit("REMOVE_ADMIN", "admins", record.id, "Penghapusan admin oleh admin utama", "Menghapus admin: ${record.email}")
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.DELETE, "admins/${record.id}")
+        Result.failure(e)
+    }
+
     suspend fun setUserRole(target: Pengguna, makeAdmin: Boolean): Result<Unit> = try {
         val admin = requireUser()
         val newRole = if (makeAdmin) UserRole.ADMIN else UserRole.KARYAWAN
+        val normalizedEmail = target.email.trim().lowercase()
+        val emailDocId = emailToAdminDocId(normalizedEmail)
         db.collection("pengguna").document(target.userId).update(
             mapOf(
                 "role" to newRole.name,
@@ -890,16 +987,20 @@ class HdTaniRepository(
             )
         ).await()
         if (makeAdmin) {
-            db.collection("admins").document(target.userId).set(
+            db.collection("admins").document(emailDocId).set(
                 mapOf(
                     "userId" to target.userId,
-                    "email" to target.email.take(160),
+                    "email" to normalizedEmail.take(160),
                     "grantedBy" to admin.uid,
                     "createdAt" to FieldValue.serverTimestamp()
                 )
             ).await()
-        } else if (!target.email.equals(BOOTSTRAPPED_ADMIN_EMAIL, ignoreCase = true)) {
-            db.collection("admins").document(target.userId).delete().await()
+        } else if (!normalizedEmail.equals(BOOTSTRAPPED_ADMIN_EMAIL, ignoreCase = true)) {
+            db.collection("admins").document(emailDocId).delete().await()
+            try {
+                db.collection("admins").document(target.userId).delete().await()
+            } catch (_: Exception) {
+            }
         }
         writeAudit("CHANGE_ROLE", "pengguna", target.userId, "Pengaturan hak akses pengguna", "${target.displayName} -> ${newRole.name}")
         Result.success(Unit)

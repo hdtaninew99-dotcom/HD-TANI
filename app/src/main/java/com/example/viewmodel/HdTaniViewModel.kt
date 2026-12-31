@@ -3,6 +3,7 @@ package com.example.viewmodel
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.AdminRecord
 import com.example.data.AttendanceStatus
 import com.example.data.CapturedLocation
 import com.example.data.FotoKehadiran
@@ -48,6 +49,9 @@ class HdTaniViewModel(
 
     private val _isAdminMode = MutableStateFlow(false)
     val isAdminMode: StateFlow<Boolean> = _isAdminMode.asStateFlow()
+
+    val isPrimaryAdmin: Boolean
+        get() = repository.isPrimaryAdmin()
 
     init {
         bootstrap()
@@ -138,6 +142,39 @@ class HdTaniViewModel(
 
     val auditLogs: StateFlow<UiState<List<LogAudit>>> by lazy {
         repository.observeAuditLogs(currentUserId).toUiStateFlow(tag = "log audit")
+    }
+
+    val admins: StateFlow<UiState<List<AdminRecord>>> by lazy {
+        repository.observeAdmins(currentUserId).toUiStateFlow(tag = "daftar admin")
+    }
+
+    fun addAdmin(email: String, onSuccess: () -> Unit) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.addAdminByEmail(email)
+                .onSuccess {
+                    _actionMessage.value = "Email $email berhasil ditambahkan sebagai admin."
+                    onSuccess()
+                }
+                .onFailure { err ->
+                    _actionMessage.value = "Gagal menambah admin: ${err.localizedMessage}"
+                }
+            _isBusy.value = false
+        }
+    }
+
+    fun removeAdmin(record: AdminRecord) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.removeAdmin(record)
+                .onSuccess {
+                    _actionMessage.value = "Akses admin untuk ${record.email} dihapus."
+                }
+                .onFailure { err ->
+                    _actionMessage.value = "Gagal menghapus admin: ${err.localizedMessage}"
+                }
+            _isBusy.value = false
+        }
     }
 
     // --- Mutations ---
