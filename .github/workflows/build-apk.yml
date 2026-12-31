@@ -26,18 +26,22 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
-      - name: Prepare debug keystore
-        env:
-          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+      - name: Restore cached debug keystore
+        id: keystore-cache
+        uses: actions/cache@v4
+        with:
+          path: debug.keystore
+          key: hd-tani-debug-keystore-v1
+
+      - name: Prepare debug keystore and print fingerprints
         run: |
-          if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
-            echo "Menggunakan DEBUG_KEYSTORE_BASE64 dari GitHub Secrets..."
-            echo "$DEBUG_KEYSTORE_BASE64" | base64 -d > debug.keystore
+          if [ -f "debug.keystore" ]; then
+            echo "Menggunakan debug.keystore dari GitHub Actions cache."
           elif [ -f "debug.keystore.base64" ]; then
-            echo "Menggunakan debug.keystore.base64 dari repositori..."
-            base64 -d debug.keystore.base64 > debug.keystore
+            echo "Memulihkan debug.keystore dari file debug.keystore.base64..."
+            tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore
           else
-            echo "Membuat debug.keystore sementara untuk build CI..."
+            echo "Cache kosong — membuat debug.keystore baru (akan disimpan ke cache untuk run berikutnya)..."
             keytool -genkeypair -v \
               -keystore debug.keystore \
               -storepass android \
