@@ -1,0 +1,364 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HELPERS ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 160 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isBootstrappedAdmin() {
+      return isSignedIn() &&
+        request.auth.token.email_verified == true &&
+        request.auth.token.email == 'hdtaninew99@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() ||
+        (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidDateStr(d) {
+      return d is string && d.size() == 10 && d.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidTimeStr(t) {
+      return t is string && t.size() == 5 && t.matches('^\\d{2}:\\d{2}$');
+    }
+
+    // --- SCHEMA VALIDATION HELPERS ---
+    function isValidAdminRecord(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.grantedBy is string && data.grantedBy.size() >= 1 && data.grantedBy.size() <= 128 &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidPengguna(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 600)) &&
+        data.role in ['ADMIN', 'KARYAWAN'] &&
+        data.active is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidKaryawan(data) {
+      return data.userId is string && data.userId.size() <= 128 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
+        data.employeeCode is string && data.employeeCode.size() >= 1 && data.employeeCode.size() <= 40 &&
+        data.position is string && data.position.size() >= 1 && data.position.size() <= 80 &&
+        data.department is string && data.department.size() >= 1 && data.department.size() <= 80 &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 40)) &&
+        (!('customStartTime' in data) || isValidTimeStr(data.customStartTime)) &&
+        (!('customEndTime' in data) || isValidTimeStr(data.customEndTime)) &&
+        (!('customGraceMinutes' in data) || (data.customGraceMinutes is int && data.customGraceMinutes >= 0 && data.customGraceMinutes <= 180)) &&
+        data.active is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidKehadiran(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.employeeName is string && data.employeeName.size() >= 1 && data.employeeName.size() <= 120 &&
+        isValidDateStr(data.dateWib) &&
+        isValidTimeStr(data.clockInTime) &&
+        data.clockInMillis is int && data.clockInMillis > 0 &&
+        data.clockInStatus in ['TEPAT_WAKTU', 'TERLAMBAT', 'IZIN', 'SAKIT', 'CUTI', 'ALPHA', 'DIKOREKSI'] &&
+        data.clockInPhotoId is string && data.clockInPhotoId.size() <= 160 &&
+        data.clockInLocationId is string && data.clockInLocationId.size() <= 160 &&
+        data.clockInAddress is string && data.clockInAddress.size() <= 300 &&
+        data.clockInMockFlag is bool &&
+        (!('clockOutTime' in data) || isValidTimeStr(data.clockOutTime)) &&
+        (!('clockOutMillis' in data) || (data.clockOutMillis is int && data.clockOutMillis > 0)) &&
+        (!('clockOutPhotoId' in data) || (data.clockOutPhotoId is string && data.clockOutPhotoId.size() <= 160)) &&
+        (!('clockOutLocationId' in data) || (data.clockOutLocationId is string && data.clockOutLocationId.size() <= 160)) &&
+        (!('clockOutAddress' in data) || (data.clockOutAddress is string && data.clockOutAddress.size() <= 300)) &&
+        (!('clockOutMockFlag' in data) || data.clockOutMockFlag is bool) &&
+        (!('workDurationMinutes' in data) || (data.workDurationMinutes is int && data.workDurationMinutes >= 0 && data.workDurationMinutes <= 1440)) &&
+        (!('correctionReason' in data) || (data.correctionReason is string && data.correctionReason.size() <= 400)) &&
+        (!('correctedBy' in data) || (data.correctedBy is string && data.correctedBy.size() <= 160)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidFoto(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.kehadiranId is string && data.kehadiranId.size() >= 1 && data.kehadiranId.size() <= 160 &&
+        data.type in ['MASUK', 'PULANG', 'BUKTI_IZIN'] &&
+        data.imageBase64 is string && data.imageBase64.size() >= 10 && data.imageBase64.size() <= 350000 &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidLokasi(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.kehadiranId is string && data.kehadiranId.size() >= 1 && data.kehadiranId.size() <= 160 &&
+        data.type in ['MASUK', 'PULANG'] &&
+        data.latitude is number && data.latitude >= -90 && data.latitude <= 90 &&
+        data.longitude is number && data.longitude >= -180 && data.longitude <= 180 &&
+        data.accuracyMeters is number && data.accuracyMeters >= 0 && data.accuracyMeters <= 50000 &&
+        data.address is string && data.address.size() <= 300 &&
+        data.mockLocationSuspected is bool &&
+        data.mockReason is string && data.mockReason.size() <= 200 &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidJadwal(data) {
+      return data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        isValidTimeStr(data.startTime) &&
+        isValidTimeStr(data.endTime) &&
+        data.graceMinutes is int && data.graceMinutes >= 0 && data.graceMinutes <= 180 &&
+        data.workDays is list && data.workDays.size() >= 1 && data.workDays.size() <= 7 &&
+        data.workDays[0] is int &&
+        data.timezone is string && data.timezone.size() >= 1 && data.timezone.size() <= 60 &&
+        (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 160)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCuti(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.employeeName is string && data.employeeName.size() >= 1 && data.employeeName.size() <= 120 &&
+        data.type in ['IZIN_PRIBADI', 'SAKIT', 'CUTI', 'MENDADAK'] &&
+        isValidDateStr(data.startDate) &&
+        isValidDateStr(data.endDate) &&
+        data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 600 &&
+        (!('evidencePhotoId' in data) || (data.evidencePhotoId is string && data.evidencePhotoId.size() <= 160)) &&
+        data.status in ['MENUNGGU', 'DISETUJUI', 'DITOLAK'] &&
+        (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 400)) &&
+        (!('reviewedBy' in data) || (data.reviewedBy is string && data.reviewedBy.size() <= 160)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidLiburan(data) {
+      return data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        isValidDateStr(data.dateWib) &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 300)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidNotif(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 500 &&
+        data.type in ['ABSENSI', 'IZIN', 'JADWAL', 'SISTEM'] &&
+        data.readStatus is bool &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidAudit(data) {
+      return data.actorUid is string && data.actorUid.size() >= 1 && data.actorUid.size() <= 128 &&
+        data.actorEmail is string && data.actorEmail.size() >= 3 && data.actorEmail.size() <= 160 &&
+        data.action is string && data.action.size() >= 1 && data.action.size() <= 80 &&
+        data.targetCollection is string && data.targetCollection.size() >= 1 && data.targetCollection.size() <= 60 &&
+        data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 160 &&
+        data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 400 &&
+        data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 500 &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    // --- 1. ADMINS ---
+    match /admins/{adminUid} {
+      allow get: if isSignedIn() && isValidId(adminUid) && (request.auth.uid == adminUid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(adminUid) && isValidAdminRecord(incoming()) &&
+        incoming().keys().hasAll(['userId', 'email', 'grantedBy', 'createdAt']) &&
+        incoming().keys().hasOnly(['userId', 'email', 'grantedBy', 'createdAt']);
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(adminUid);
+    }
+
+    // --- 2. PENGGUNA ---
+    match /pengguna/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+      allow create: if isSignedIn() && isValidId(userId) && isValidPengguna(incoming()) &&
+        request.auth.uid == userId &&
+        incoming().userId == request.auth.uid &&
+        incoming().keys().hasAll(['userId', 'email', 'displayName', 'role', 'active', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'email', 'displayName', 'photoUrl', 'role', 'active', 'createdAt', 'updatedAt']) &&
+        (incoming().role == 'KARYAWAN' || isAdmin());
+      allow update: if isSignedIn() && isValidId(userId) && isValidPengguna(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          isAdmin() ||
+          (request.auth.uid == userId &&
+           incoming().role == existing().role &&
+           incoming().active == existing().active &&
+           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'updatedAt']))
+        );
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // --- 3. KARYAWAN ---
+    match /karyawan/{karyawanId} {
+      allow get: if isSignedIn() && isValidId(karyawanId) &&
+        (isAdmin() || existing().userId == request.auth.uid ||
+         (request.auth.token.email_verified == true && existing().email == request.auth.token.email));
+      allow list: if isAdmin() ||
+        (isSignedIn() && existing().userId == request.auth.uid) ||
+        (isSignedIn() && request.auth.token.email_verified == true && existing().email == request.auth.token.email);
+      allow create: if isAdmin() && isValidId(karyawanId) && isValidKaryawan(incoming()) &&
+        incoming().keys().hasAll(['userId', 'email', 'fullName', 'employeeCode', 'position', 'department', 'active', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'email', 'fullName', 'employeeCode', 'position', 'department', 'phone', 'customStartTime', 'customEndTime', 'customGraceMinutes', 'active', 'createdAt', 'updatedAt']);
+      allow update: if isSignedIn() && isValidId(karyawanId) && isValidKaryawan(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          isAdmin() ||
+          (existing().userId == '' &&
+           request.auth.token.email_verified == true &&
+           existing().email == request.auth.token.email &&
+           incoming().userId == request.auth.uid &&
+           incoming().diff(existing()).affectedKeys().hasOnly(['userId', 'updatedAt']))
+        );
+      allow delete: if isAdmin() && isValidId(karyawanId);
+    }
+
+    // --- 4. KEHADIRAN ---
+    match /kehadiran/{kehadiranId} {
+      allow get: if isSignedIn() && isValidId(kehadiranId) && (isAdmin() || existing().userId == request.auth.uid);
+      allow list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+      allow create: if isSignedIn() && isValidId(kehadiranId) && isValidKehadiran(incoming()) &&
+        incoming().keys().hasAll(['userId', 'employeeName', 'dateWib', 'clockInTime', 'clockInMillis', 'clockInStatus', 'clockInPhotoId', 'clockInLocationId', 'clockInAddress', 'clockInMockFlag', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'employeeName', 'dateWib', 'clockInTime', 'clockInMillis', 'clockInStatus', 'clockInPhotoId', 'clockInLocationId', 'clockInAddress', 'clockInMockFlag', 'clockOutTime', 'clockOutMillis', 'clockOutPhotoId', 'clockOutLocationId', 'clockOutAddress', 'clockOutMockFlag', 'workDurationMinutes', 'correctionReason', 'correctedBy', 'createdAt', 'updatedAt']) &&
+        (
+          isAdmin() ||
+          (incoming().userId == request.auth.uid &&
+           kehadiranId == incoming().userId + '_' + incoming().dateWib &&
+           incoming().clockInStatus in ['TEPAT_WAKTU', 'TERLAMBAT'] &&
+           !('clockOutTime' in incoming()) &&
+           !('correctionReason' in incoming()))
+        );
+      allow update: if isSignedIn() && isValidId(kehadiranId) && isValidKehadiran(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().dateWib == existing().dateWib &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          isAdmin() ||
+          (existing().userId == request.auth.uid &&
+           !('clockOutTime' in existing()) &&
+           incoming().diff(existing()).affectedKeys().hasOnly(['clockOutTime', 'clockOutMillis', 'clockOutPhotoId', 'clockOutLocationId', 'clockOutAddress', 'clockOutMockFlag', 'workDurationMinutes', 'updatedAt']))
+        );
+      allow delete: if isAdmin() && isValidId(kehadiranId);
+    }
+
+    // --- 5. FOTO_KEHADIRAN ---
+    match /foto_kehadiran/{fotoId} {
+      allow get: if isSignedIn() && isValidId(fotoId) && (isAdmin() || existing().userId == request.auth.uid);
+      allow list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+      allow create: if isSignedIn() && isValidId(fotoId) && isValidFoto(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().keys().hasAll(['userId', 'kehadiranId', 'type', 'imageBase64', 'createdAt']) &&
+        incoming().keys().hasOnly(['userId', 'kehadiranId', 'type', 'imageBase64', 'createdAt']);
+      allow update, delete: if isAdmin() && isValidId(fotoId);
+    }
+
+    // --- 6. LOKASI_KEHADIRAN ---
+    match /lokasi_kehadiran/{lokasiId} {
+      allow get: if isSignedIn() && isValidId(lokasiId) && (isAdmin() || existing().userId == request.auth.uid);
+      allow list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+      allow create: if isSignedIn() && isValidId(lokasiId) && isValidLokasi(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().keys().hasAll(['userId', 'kehadiranId', 'type', 'latitude', 'longitude', 'accuracyMeters', 'address', 'mockLocationSuspected', 'mockReason', 'createdAt']) &&
+        incoming().keys().hasOnly(['userId', 'kehadiranId', 'type', 'latitude', 'longitude', 'accuracyMeters', 'address', 'mockLocationSuspected', 'mockReason', 'createdAt']);
+      allow update, delete: if isAdmin() && isValidId(lokasiId);
+    }
+
+    // --- 7. JADWAL_KERJA ---
+    match /jadwal_kerja/{jadwalId} {
+      allow get, list: if isSignedIn();
+      allow create: if isAdmin() && isValidId(jadwalId) && isValidJadwal(incoming()) &&
+        incoming().keys().hasAll(['name', 'startTime', 'endTime', 'graceMinutes', 'workDays', 'timezone', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['name', 'startTime', 'endTime', 'graceMinutes', 'workDays', 'timezone', 'updatedBy', 'createdAt', 'updatedAt']);
+      allow update: if isAdmin() && isValidId(jadwalId) && isValidJadwal(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'startTime', 'endTime', 'graceMinutes', 'workDays', 'timezone', 'updatedBy', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(jadwalId);
+    }
+
+    // --- 8. PERMINTAAN_CUTI ---
+    match /permintaan_cuti/{cutiId} {
+      allow get: if isSignedIn() && isValidId(cutiId) && (isAdmin() || existing().userId == request.auth.uid);
+      allow list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+      allow create: if isSignedIn() && isValidId(cutiId) && isValidCuti(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'MENUNGGU' &&
+        !('adminNote' in incoming()) &&
+        !('reviewedBy' in incoming()) &&
+        incoming().keys().hasAll(['userId', 'employeeName', 'type', 'startDate', 'endDate', 'reason', 'status', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'employeeName', 'type', 'startDate', 'endDate', 'reason', 'evidencePhotoId', 'status', 'adminNote', 'reviewedBy', 'createdAt', 'updatedAt']);
+      allow update: if isAdmin() && isValidId(cutiId) && isValidCuti(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'reviewedBy', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(cutiId) &&
+        (isAdmin() || (existing().userId == request.auth.uid && existing().status == 'MENUNGGU'));
+    }
+
+    // --- 9. LIBURAN ---
+    match /liburan/{liburanId} {
+      allow get, list: if isSignedIn();
+      allow create: if isAdmin() && isValidId(liburanId) && isValidLiburan(incoming()) &&
+        incoming().keys().hasAll(['name', 'dateWib', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['name', 'dateWib', 'description', 'createdAt', 'updatedAt']);
+      allow update: if isAdmin() && isValidId(liburanId) && isValidLiburan(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'dateWib', 'description', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(liburanId);
+    }
+
+    // --- 10. PEMBERITAHUAN ---
+    match /pemberitahuan/{notifId} {
+      allow get: if isSignedIn() && isValidId(notifId) &&
+        (isAdmin() || existing().userId == request.auth.uid || existing().userId == 'ALL');
+      allow list: if isAdmin() ||
+        (isSignedIn() && (existing().userId == request.auth.uid || existing().userId == 'ALL'));
+      allow create: if isSignedIn() && isValidId(notifId) && isValidNotif(incoming()) &&
+        (isAdmin() || incoming().userId == request.auth.uid) &&
+        incoming().keys().hasAll(['userId', 'title', 'message', 'type', 'readStatus', 'createdAt']) &&
+        incoming().keys().hasOnly(['userId', 'title', 'message', 'type', 'readStatus', 'createdAt']);
+      allow update: if isSignedIn() && isValidId(notifId) && isValidNotif(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        (isAdmin() || (existing().userId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['readStatus'])));
+      allow delete: if isAdmin() && isValidId(notifId);
+    }
+
+    // --- 11. LOG_AUDIT (Immutable) ---
+    match /log_audit/{logId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() && isValidId(logId) && isValidAudit(incoming()) &&
+        incoming().actorUid == request.auth.uid &&
+        incoming().keys().hasAll(['actorUid', 'actorEmail', 'action', 'targetCollection', 'targetId', 'reason', 'summary', 'createdAt']) &&
+        incoming().keys().hasOnly(['actorUid', 'actorEmail', 'action', 'targetCollection', 'targetId', 'reason', 'summary', 'createdAt']);
+      allow update, delete: if false;
+    }
+  }
+}

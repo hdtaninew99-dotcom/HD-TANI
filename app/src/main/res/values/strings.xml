@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">HD Tani</string>
+    <string name="company_name">HD TANI CORPORATION</string>
+    <string name="tagline">Sistem Kehadiran Karyawan Online</string>
+    <string name="sign_in_google">Masuk dengan Google</string>
+    <string name="sign_out">Keluar</string>
+    <string name="clock_in">ABSEN MASUK</string>
+    <string name="clock_out">ABSEN PULANG</string>
+</resources>

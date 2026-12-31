@@ -1,0 +1,230 @@
+{
+  "entities": {
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted administrator grant record managed by bootstrapped owner",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "UID of admin user" },
+        "email": { "type": "string", "description": "Email of admin user" },
+        "grantedBy": { "type": "string", "description": "UID of grantor" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["userId", "email", "grantedBy", "createdAt"]
+    },
+    "Pengguna": {
+      "title": "Pengguna",
+      "description": "User profile and access role synced with Google Sign-In",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "email": { "type": "string" },
+        "displayName": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "role": { "type": "string", "enum": ["ADMIN", "KARYAWAN"] },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "email", "displayName", "role", "active", "createdAt", "updatedAt"]
+    },
+    "Karyawan": {
+      "title": "Karyawan",
+      "description": "Employee master record with optional custom schedule override",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "email": { "type": "string" },
+        "fullName": { "type": "string" },
+        "employeeCode": { "type": "string" },
+        "position": { "type": "string" },
+        "department": { "type": "string" },
+        "phone": { "type": "string" },
+        "customStartTime": { "type": "string" },
+        "customEndTime": { "type": "string" },
+        "customGraceMinutes": { "type": "integer" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "email", "fullName", "employeeCode", "position", "department", "active", "createdAt", "updatedAt"]
+    },
+    "Kehadiran": {
+      "title": "Kehadiran",
+      "description": "Daily attendance record keyed by userId_dateWib to prevent duplicate clock-ins",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "employeeName": { "type": "string" },
+        "dateWib": { "type": "string" },
+        "clockInTime": { "type": "string" },
+        "clockInMillis": { "type": "integer" },
+        "clockInStatus": { "type": "string", "enum": ["TEPAT_WAKTU", "TERLAMBAT", "IZIN", "SAKIT", "CUTI", "ALPHA", "DIKOREKSI"] },
+        "clockInPhotoId": { "type": "string" },
+        "clockInLocationId": { "type": "string" },
+        "clockInAddress": { "type": "string" },
+        "clockInMockFlag": { "type": "boolean" },
+        "clockOutTime": { "type": "string" },
+        "clockOutMillis": { "type": "integer" },
+        "clockOutPhotoId": { "type": "string" },
+        "clockOutLocationId": { "type": "string" },
+        "clockOutAddress": { "type": "string" },
+        "clockOutMockFlag": { "type": "boolean" },
+        "workDurationMinutes": { "type": "integer" },
+        "correctionReason": { "type": "string" },
+        "correctedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "employeeName",
+        "dateWib",
+        "clockInTime",
+        "clockInMillis",
+        "clockInStatus",
+        "clockInPhotoId",
+        "clockInLocationId",
+        "clockInAddress",
+        "clockInMockFlag",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FotoKehadiran": {
+      "title": "FotoKehadiran",
+      "description": "Compressed JPEG selfie or supporting evidence thumbnail stored as Base64",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "kehadiranId": { "type": "string" },
+        "type": { "type": "string", "enum": ["MASUK", "PULANG", "BUKTI_IZIN"] },
+        "imageBase64": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "kehadiranId", "type", "imageBase64", "createdAt"]
+    },
+    "LokasiKehadiran": {
+      "title": "LokasiKehadiran",
+      "description": "GPS coordinates captured strictly during clock-in/out",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "kehadiranId": { "type": "string" },
+        "type": { "type": "string", "enum": ["MASUK", "PULANG"] },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "accuracyMeters": { "type": "number" },
+        "address": { "type": "string" },
+        "mockLocationSuspected": { "type": "boolean" },
+        "mockReason": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "kehadiranId",
+        "type",
+        "latitude",
+        "longitude",
+        "accuracyMeters",
+        "address",
+        "mockLocationSuspected",
+        "mockReason",
+        "createdAt"
+      ]
+    },
+    "JadwalKerja": {
+      "title": "JadwalKerja",
+      "description": "Company work schedule configuration in Asia/Jakarta timezone",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "startTime": { "type": "string" },
+        "endTime": { "type": "string" },
+        "graceMinutes": { "type": "integer" },
+        "workDays": { "type": "array" },
+        "timezone": { "type": "string" },
+        "updatedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "startTime", "endTime", "graceMinutes", "workDays", "timezone", "createdAt", "updatedAt"]
+    },
+    "PermintaanCuti": {
+      "title": "PermintaanCuti",
+      "description": "Employee leave, sick, personal, or emergency permission request",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "employeeName": { "type": "string" },
+        "type": { "type": "string", "enum": ["IZIN_PRIBADI", "SAKIT", "CUTI", "MENDADAK"] },
+        "startDate": { "type": "string" },
+        "endDate": { "type": "string" },
+        "reason": { "type": "string" },
+        "evidencePhotoId": { "type": "string" },
+        "status": { "type": "string", "enum": ["MENUNGGU", "DISETUJUI", "DITOLAK"] },
+        "adminNote": { "type": "string" },
+        "reviewedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "employeeName", "type", "startDate", "endDate", "reason", "status", "createdAt", "updatedAt"]
+    },
+    "Liburan": {
+      "title": "Liburan",
+      "description": "Official company holiday dates in WIB",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "dateWib": { "type": "string" },
+        "description": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "dateWib", "createdAt", "updatedAt"]
+    },
+    "Pemberitahuan": {
+      "title": "Pemberitahuan",
+      "description": "Notifications targeted to a specific user or ALL employees",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "type": { "type": "string", "enum": ["ABSENSI", "IZIN", "JADWAL", "SISTEM"] },
+        "readStatus": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "message", "type", "readStatus", "createdAt"]
+    },
+    "LogAudit": {
+      "title": "LogAudit",
+      "description": "Immutable administrative audit log entries",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string" },
+        "actorEmail": { "type": "string" },
+        "action": { "type": "string" },
+        "targetCollection": { "type": "string" },
+        "targetId": { "type": "string" },
+        "reason": { "type": "string" },
+        "summary": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "actorEmail", "action", "targetCollection", "targetId", "reason", "summary", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{adminUid}": { "schema": { "$ref": "AdminRecord" }, "description": "Admin role grants" },
+    "/pengguna/{userId}": { "schema": { "$ref": "Pengguna" }, "description": "User accounts and roles" },
+    "/karyawan/{karyawanId}": { "schema": { "$ref": "Karyawan" }, "description": "Employee master records" },
+    "/kehadiran/{kehadiranId}": { "schema": { "$ref": "Kehadiran" }, "description": "Daily attendance records" },
+    "/foto_kehadiran/{fotoId}": { "schema": { "$ref": "FotoKehadiran" }, "description": "Compressed attendance selfies and leave evidence" },
+    "/lokasi_kehadiran/{lokasiId}": { "schema": { "$ref": "LokasiKehadiran" }, "description": "Attendance GPS telemetry" },
+    "/jadwal_kerja/{jadwalId}": { "schema": { "$ref": "JadwalKerja" }, "description": "Company work schedule settings" },
+    "/permintaan_cuti/{cutiId}": { "schema": { "$ref": "PermintaanCuti" }, "description": "Leave and permission requests" },
+    "/liburan/{liburanId}": { "schema": { "$ref": "Liburan" }, "description": "Company holidays" },
+    "/pemberitahuan/{notifId}": { "schema": { "$ref": "Pemberitahuan" }, "description": "User and broadcast notifications" },
+    "/log_audit/{logId}": { "schema": { "$ref": "LogAudit" }, "description": "Immutable admin audit log" }
+  }
+}
